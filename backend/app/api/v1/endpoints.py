@@ -30,6 +30,9 @@ class SwapRequestResponse(BaseModel):
     class Config:
         from_attributes = True
 
+class SwapStatusUpdate(BaseModel):
+    status: RequestStatus
+
 # 1. Authentication Endpoint
 @router.post("/auth/login")
 def login(response: Response, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
@@ -88,3 +91,47 @@ def get_swap_request_by_id(request_id: int, db: Session = Depends(get_db), curre
 @router.get("/admin/swap-requests", response_model=List[SwapRequestResponse])
 def get_all_swap_requests(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     return db.query(SimSwapRequest).all()
+
+# 6. Cancel Pending Request (Subscriber Owner Only - DELETE)
+@router.delete("/swap-requests/{request_id}", status_code=status.HTTP_200_OK)
+def cancel_swap_request(
+    request_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    req = db.query(SimSwapRequest).filter(SimSwapRequest.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found")
+
+    # BOLA Ownership Check
+    if req.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to cancel this request")
+
+    if req.status != RequestStatus.PENDING:
+        raise HTTPException(status_code=400, detail="Only pending requests can be cancelled")
+
+    db.delete(req)
+    db.commit()
+    return {"detail": "Swap request cancelled"}
+
+
+# 7. Approve or Reject Request (Admin Only - UPDATE)
+@router.put("/admin/swap-requests/{request_id}/status", response_model=SwapRequestResponse)
+def update_swap_request_status(
+    request_id: int,
+    payload: SwapStatusUpdate,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    req = db.query(SimSwapRequest).filter(SimSwapRequest.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found")
+
+    if payload.status not in [RequestStatus.APPROVED, RequestStatus.REJECTED]:
+        raise HTTPException(status_code=400, detail="Status must be approved or rejected")
+
+    req.status = payload.status
+    req.processed_by = admin.id
+    db.commit()
+    db.refresh(req)
+    return req

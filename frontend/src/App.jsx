@@ -17,7 +17,7 @@ function App() {
   const [role, setRole] = useState('subscriber');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  
+
   // SIM Swap Form State
   const [msisdn, setMsisdn] = useState('');
   const [iccid, setIccid] = useState('');
@@ -75,6 +75,58 @@ function App() {
     }
   };
 
+  const handleCancelRequest = async (requestId) => {
+    try {
+      await api.delete(`/swap-requests/${requestId}`);
+      fetchRequests(role);
+    } catch (err) {
+      alert('Cancel failed: ' + (err.response?.data?.detail || 'Error cancelling request'));
+    }
+  };
+
+  const handleAdminDecision = async (requestId, newStatus) => {
+    try {
+      await api.put(`/admin/swap-requests/${requestId}/status`, { status: newStatus });
+      fetchRequests(role);
+    } catch (err) {
+      alert('Status update failed: ' + (err.response?.data?.detail || 'Error updating status'));
+    }
+  };
+
+  const actionBodyTemplate = (rowData) => {
+    if (rowData.status !== 'pending') {
+      return <span className="text-500">Processed</span>;
+    }
+
+    if (role === 'subscriber') {
+      return (
+        <Button
+          label="Cancel"
+          icon="pi pi-times"
+          className="p-button-sm p-button-warning"
+          onClick={() => handleCancelRequest(rowData.id)}
+        />
+      );
+    }
+
+    return (
+      <div className="flex gap-2">
+        <Button
+          label="Approve"
+          icon="pi pi-check"
+          className="p-button-sm p-button-success"
+          onClick={() => handleAdminDecision(rowData.id, 'approved')}
+        />
+        <Button
+          label="Reject"
+          icon="pi pi-ban"
+          className="p-button-sm p-button-danger"
+          onClick={() => handleAdminDecision(rowData.id, 'rejected')}
+        />
+      </div>
+    );
+  };
+
   if (!isLoggedIn) {
     return (
       <div className="flex justify-content-center align-items-center min-h-screen surface-ground">
@@ -98,7 +150,7 @@ function App() {
   return (
     <div className="p-4 surface-ground min-h-screen">
       <div className="flex justify-content-between align-items-center mb-4">
-      <a href="https://telecom-support.example.com" target="_blank" rel="noreferrer">Support Portal</a>
+        <a href="https://telecom-support.example.com" target="_blank" rel="noopener noreferrer">Support Portal</a>
         <h2>Telecom Dashboard ({role.toUpperCase()})</h2>
         <Button label="Logout" icon="pi pi-power-off" className="p-button-danger" onClick={() => setIsLoggedIn(false)} />
       </div>
@@ -133,6 +185,7 @@ function App() {
           <Column field="current_iccid" header="ICCID" />
           <Column field="swap_type" header="Type" />
           <Column field="status" header="Status" />
+          <Column header="Actions" body={actionBodyTemplate} />
         </DataTable>
       </Card>
     </div>
